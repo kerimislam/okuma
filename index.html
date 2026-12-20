@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Okuma Macerası – 1. Sınıf</title>
+<style>
+  :root { --main:#6c5ce7; --accent:#fdcb6e; --ok:#00b894; --bad:#d63031; --bg:#f1f2ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Comic Sans MS","Trebuchet MS",sans-serif; background:var(--bg); color:#2d3436; }
+  header { background:var(--main); color:#fff; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+  header h1 { font-size:1.4rem; margin:0; }
+  .stats span { background:rgba(255,255,255,.2); padding:6px 12px; border-radius:20px; margin-left:6px; font-weight:bold; }
+  .container { max-width:900px; margin:20px auto; padding:0 16px; }
+  .map { display:grid; grid-template-columns:repeat(auto-fill,minmax(110px,1fr)); gap:14px; }
+  .tile { background:#fff; border-radius:18px; padding:16px 8px; text-align:center; cursor:pointer; box-shadow:0 4px 0 #dfe6e9; transition:transform .1s; border:3px solid transparent; }
+  .tile:hover { transform:translateY(-3px); }
+  .tile.locked { opacity:.45; cursor:not-allowed; }
+  .tile .big { font-size:2.4rem; font-weight:bold; color:var(--main); }
+  .tile .st { font-size:.85rem; margin-top:4px; }
+  .tile.done { border-color:var(--ok); }
+  .card { background:#fff; border-radius:22px; padding:24px; box-shadow:0 6px 0 #dfe6e9; }
+  .sentence { font-size:1.9rem; line-height:1.6; text-align:center; margin:14px 0; }
+  .sentence mark { background:var(--accent); border-radius:6px; padding:0 3px; }
+  .btn { background:var(--main); color:#fff; border:none; border-radius:14px; padding:12px 20px; font-size:1rem; cursor:pointer; margin:6px; box-shadow:0 4px 0 #4834d4; font-family:inherit; }
+  .btn:active { transform:translateY(3px); box-shadow:none; }
+  .btn.alt { background:var(--ok); box-shadow:0 4px 0 #00896b; }
+  .btn:disabled { background:#b2bec3; box-shadow:none; cursor:not-allowed; }
+  .steps { display:flex; justify-content:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .step { padding:6px 12px; border-radius:12px; background:#dfe6e9; font-size:.9rem; }
+  .step.active { background:var(--accent); font-weight:bold; }
+  .step.done { background:var(--ok); color:#fff; }
+  .syl { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; margin:10px 0; }
+  .word { text-align:center; }
+  .chip { display:inline-block; margin:2px; padding:8px 12px; background:#dfe6e9; border-radius:10px; font-size:1.3rem; cursor:pointer; }
+  .chip:hover { background:var(--accent); }
+  .guide { background:#ffeaa7; border-radius:14px; padding:12px; margin:12px 0; text-align:center; min-height:24px; }
+  .opts button { display:block; width:100%; max-width:420px; margin:8px auto; font-size:1.1rem; background:#fff; color:#2d3436; border:3px solid var(--main); box-shadow:none; }
+  .opts button.right { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .opts button.wrong { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .heard { color:#636e72; font-style:italic; text-align:center; min-height:22px; }
+  .center { text-align:center; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#2d3436; color:#fff; padding:12px 20px; border-radius:14px; display:none; z-index:10; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 Okuma Macerası</h1>
+  <div class="stats">⭐ <span id="stars">0</span> ⚡ XP <span id="xp">0</span> 🏅 Seviye <span id="level">1</span></div>
+</header>
+
+<div class="container">
+  <div id="mapView">
+    <h2 class="center">Harf Haritası</h2>
+    <p class="center">Bir harfi seç ve maceraya başla! Her harfte 10 cümle var. Önceki harfin 6 cümlesini tamamlayınca yeni harf açılır.</p>
+    <div class="map" id="map"></div>
+  </div>
+
+  <div id="lessonView" style="display:none">
+    <div class="center"><button class="btn" onclick="showMap()">⬅ Harita</button></div>
+    <div class="card">
+      <div class="center" id="progressTitle"></div>
+      <div class="steps">
+        <div class="step" data-s="0">1 Dinle</div>
+        <div class="step" data-s="1">2 Hecele</div>
+        <div class="step" data-s="2">3 Oku</div>
+        <div class="step" data-s="3">4 Anla</div>
+      </div>
+      <div class="sentence" id="sentence"></div>
+      <div id="stepArea"></div>
+      <div class="guide" id="guide"></div>
+      <div class="center" id="controls"></div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================== DATA: 29 harf × 10 cümle ===================== */
+/* Her öğe: [cümle, soru, doğru cevap] */
+const DATA = [
+["a",[
+["Ali bir elma aldı.","Ali ne aldı?","elma"],
+["Ayşe ağaca çıktı.","Kim ağaca çıktı?","Ayşe"],
+["Ada akşam dışarı çıktı.","Ada ne zaman çıktı?","akşam"],
+["Ayla ağaçta kuş gördü.","Ayla ne gördü?","kuş"],
+["Amca arabayı yıkadı.","Amca neyi yıkadı?","arabayı"],
+["Aslan uykudan uyandı.","Kim uyandı?","Aslan"],
+["Ali'nin bir kedisi var.","Ali'nin ne var?","kedisi"],
+["Anne ağır torbayı taşıdı.","Anne ne taşıdı?","torbayı"],
+["Ali yağmurda ağladı.","Ali nerede ağladı?","yağmurda"],
+["Ayşe ablasıyla oyun oynadı.","Ayşe kiminle oynadı?","ablasıyla"]]],
+["b",[
+["Baba bahçeden bal getirdi.","Baba nereden bal getirdi?","bahçeden"],
+["Bu bir top.","Bu ne?","top"],
+["Bebek bana baktı.","Bebek kime baktı?","bana"],
+["Ben bir kitap okudum.","Ben ne okudum?","kitap"],
+["Ali bisikletle gitti.","Ali neyle gitti?","bisikletle"],
+["Bulut bugün büyüdü.","Ne büyüdü?","Bulut"],
+["Bizim bahçede bebek var.","Bahçede ne var?","bebek"],
+["Burak balonu bıraktı.","Burak neyi bıraktı?","balonu"],
+["Büyük bir fil bu.","Büyük olan ne?","fil"],
+["Bir kuş bayrağa kondu.","Kuş nereye kondu?","bayrağa"]]],
+["c",[
+["Cem cebinden ceviz çıkardı.","Cem nereden çıkardı?","cebinden"],
+["Can camı açtı.","Can ne açtı?","camı"],
+["Cuma günü cami açık.","Cuma günü ne açık?","cami"],
+["Ceyda çanta aldı.","Ceyda ne aldı?","çanta"],
+["Cemile çiçeği suladı.","Cemile neyi suladı?","çiçeği"],
+["Cenk sıcak çorba içti.","Cenk ne içti?","çorba"],
+["Ceylan cesur bir kız.","Ceylan nasıl bir kız?","cesur"],
+["Ece ceketini giydi.","Ece neyi giydi?","ceketini"],
+["Cem ceviz yedi.","Cem ne yedi?","ceviz"],
+["Ceren cüzdanını buldu.","Ceren ne buldu?","cüzdanını"]]],
+["ç",[
+["Çiçekler çok güzel.","Ne çok güzel?","Çiçekler"],
+["Çocuk çatıya çıktı.","Çocuk nereye çıktı?","çatıya"],
+["Çay çok sıcak.","Ne çok sıcak?","Çay"],
+["Çilek çok tatlı.","Çilek nasıl?","tatlı"],
+["Çakır kedi uyudu.","Kim uyudu?","Çakır kedi"],
+["Çiftçi tarlada çalıştı.","Çiftçi nerede çalıştı?","tarlada"],
+["Çocuklar çember çevirdi.","Çocuklar ne çevirdi?","çember"],
+["Güneş çıktı, hava ısındı.","Ne çıktı?","Güneş"],
+["Çiçek açtı, arılar geldi.","Ne açtı?","Çiçek"],
+["Çorap çekmecede.","Çorap nerede?","çekmecede"]]],
+["d",[
+["Deniz dalgalı görünüyor.","Deniz nasıl?","dalgalı"],
+["Dede dışarıda durdu.","Dede nerede durdu?","dışarıda"],
+["Doğan dut yedi.","Doğan ne yedi?","dut"],
+["Dilek düğmeyi dikti.","Dilek neyi dikti?","düğmeyi"],
+["Dün dedem bize geldi.","Dedem ne zaman geldi?","Dün"],
+["Dört dal düştü.","Kaç dal düştü?","Dört"],
+["Derya defterine yazdı.","Derya nereye yazdı?","defterine"],
+["Dam üstünde bir kedi var.","Dam üstünde ne var?","kedi"],
+["Doktor dedi ki su iç.","Doktor ne dedi?","su iç"],
+["Dağda kar var.","Dağda ne var?","kar"]]],
+["e",[
+["Ela elma yedi.","Ela ne yedi?","elma"],
+["Ekin eve erken döndü.","Ekin ne zaman döndü?","erken"],
+["Emre ekmek aldı.","Emre ne aldı?","ekmek"],
+["Ev sıcak ve temiz.","Ev nasıl?","sıcak"],
+["Esra ellerini yıkadı.","Esra neyi yıkadı?","ellerini"],
+["Ece eski bir defter buldu.","Ece ne buldu?","defter"],
+["Erdem ve Elif bahçeye gitti.","Kimler bahçeye gitti?","Erdem ve Elif"],
+["Ebru ev ödevini bitirdi.","Ebru ne bitirdi?","ev ödevini"],
+["Eda ile Emir gelecek.","Kim gelecek?","Eda ile Emir"],
+["Eylül'de okullar açılır.","Okullar ne zaman açılır?","Eylül'de"]]],
+["f",[
+["Fare fındık yedi.","Fare ne yedi?","fındık"],
+["Fatma fırına gitti.","Fatma nereye gitti?","fırına"],
+["Fidan fidanlığa su verdi.","Fidan neye su verdi?","fidanlığa"],
+["Fil çok büyük.","Fil nasıl?","büyük"],
+["Ferhat futbol oynadı.","Ferhat ne oynadı?","futbol"],
+["Fırtına bitti, gökyüzü açıldı.","Ne bitti?","Fırtına"],
+["Fatih fotoğraf çekti.","Fatih ne çekti?","fotoğraf"],
+["Fare fıstık almış.","Fare ne almış?","fıstık"],
+["Fidan ağaç oldu.","Fidan ne oldu?","ağaç"],
+["Fındık fırında pişti.","Fındık nerede pişti?","fırında"]]],
+["g",[
+["Gül güzel kokuyor.","Gül nasıl kokuyor?","güzel"],
+["Göl kenarında gezdik.","Nerede gezdik?","Göl kenarında"],
+["Gece gökyüzü karanlık.","Gökyüzü nasıl?","karanlık"],
+["Gülşen gazete okudu.","Gülşen ne okudu?","gazete"],
+["Görkem gözlüğünü taktı.","Görkem neyi taktı?","gözlüğünü"],
+["Gölge altında oturduk.","Nerede oturduk?","gölge altında"],
+["Gel, gölgeye gel.","Nereye gel?","gölgeye"],
+["Gonca güneşte gezdi.","Gonca nerede gezdi?","güneşte"],
+["Güz gelince yapraklar düşer.","Ne düşer?","yapraklar"],
+["Gazeteci gazeteyi götürdü.","Gazeteci ne götürdü?","gazeteyi"]]],
+["ğ",[
+["Ağaç yapraklarını döktü.","Ağaç ne döktü?","yapraklarını"],
+["Dağa çıktık.","Nereye çıktık?","dağa"],
+["Oğlum bugün okula gitti.","Oğlum nereye gitti?","okula"],
+["Bağda üzüm var.","Bağda ne var?","üzüm"],
+["Ağır çanta taşıdım.","Ne taşıdım?","çanta"],
+["Ağabey ağlamadı.","Kim ağlamadı?","Ağabey"],
+["Kuğu gölde yüzüyor.","Kuğu nerede yüzüyor?","gölde"],
+["Yağmur yağdı, yollar ıslandı.","Ne yağdı?","Yağmur"],
+["Ağustos'ta deniz sıcak.","Deniz ne zaman sıcak?","Ağustos'ta"],
+["Bağırma, sakin ol.","Ne yapma?","Bağırma"]]],
+["h",[
+["Hasan hızlı koştu.","Hasan nasıl koştu?","hızlı"],
+["Hava çok güzel.","Hava nasıl?","güzel"],
+["Hilal hediye aldı.","Hilal ne aldı?","hediye"],
+["Hamza haftaya geliyor.","Hamza ne zaman geliyor?","haftaya"],
+["Hatice halıyı serdi.","Hatice neyi serdi?","halıyı"],
+["Hoca öğrencilerine hikâye okudu.","Hoca ne okudu?","hikâye"],
+["Hayvanlar hep birlikte yürüdü.","Hayvanlar nasıl yürüdü?","birlikte"],
+["Hüseyin hindi gördü.","Hüseyin ne gördü?","hindi"],
+["Hakan haritaya baktı.","Hakan neye baktı?","haritaya"],
+["Ev hem sıcak hem güzel.","Ev nasıl?","sıcak"]]],
+["ı",[
+["Kız ırmağa baktı.","Kız neye baktı?","ırmağa"],
+["Kapı açık, pencere kapalı.","Ne kapalı?","pencere"],
+["Kırmızı kırlangıç uçtu.","Ne uçtu?","kırlangıç"],
+["Işık odayı aydınlattı.","Işık neyi aydınlattı?","odayı"],
+["Sınıfta ısındık.","Nerede ısındık?","Sınıfta"],
+["Ayakkabısını ıslattı.","Neyi ıslattı?","ayakkabısını"],
+["Kış günü kar yağdı.","Ne zaman kar yağdı?","Kış"],
+["Tarlada kırmızı çiçek var.","Tarlada ne var?","çiçek"],
+["Bıyıklı adam güldü.","Kim güldü?","adam"],
+["Sıcak çay ısıttı ellerimi.","Ne ısıttı?","çay"]]],
+["i",[
+["İpek ipi çekti.","İpek neyi çekti?","ipi"],
+["İlkay bisiklet sürdü.","İlkay ne sürdü?","bisiklet"],
+["İnek çimenleri yiyor.","İnek ne yiyor?","çimenleri"],
+["İki kedi var.","Kaç kedi var?","İki"],
+["İzmir'e gittik.","Nereye gittik?","İzmir'e"],
+["İsmail işe gitti.","İsmail nereye gitti?","işe"],
+["İbrahim iyi bir çocuk.","İbrahim nasıl?","iyi"],
+["Bizim bahçede incir ağacı var.","Bahçede ne var?","incir ağacı"],
+["İdris itfaiye arabası gördü.","İdris ne gördü?","itfaiye arabası"],
+["İpek ile İlker sinemaya gitti.","Kimler gitti?","İpek ile İlker"]]],
+["j",[
+["Jale jeton aldı.","Jale ne aldı?","jeton"],
+["Jöle çok tatlı.","Jöle nasıl?","tatlı"],
+["Jüri kararını verdi.","Jüri ne verdi?","kararını"],
+["Jet hızla uçtu.","Jet nasıl uçtu?","hızla"],
+["Jilet keskindir.","Jilet nasıl?","keskindir"],
+["Ceyda jimnastik yaptı.","Ceyda ne yaptı?","jimnastik"],
+["Jale projesini sundu.","Jale ne sundu?","projesini"],
+["Jambon sandviçi yedim.","Ne yedim?","sandviçi"],
+["Jüpiter çok büyük bir gezegen.","Jüpiter nasıl?","büyük"],
+["Jale jipiyle geldi.","Jale neyle geldi?","jipiyle"]]],
+["k",[
+["Kedi kutuya girdi.","Kedi nereye girdi?","kutuya"],
+["Kardeşim kitap okudu.","Kardeşim ne okudu?","kitap"],
+["Kuşlar kışın göçer.","Kuşlar ne zaman göçer?","kışın"],
+["Kübra kek yaptı.","Kübra ne yaptı?","kek"],
+["Kirpi kökleri kemirdi.","Kirpi neyi kemirdi?","kökleri"],
+["Kalem kağıda yazdı.","Kalem nereye yazdı?","kağıda"],
+["Kızım kırmızı kazak giydi.","Kızım hangi renk kazak giydi?","kırmızı"],
+["Kaplan koşarak kaçtı.","Kaplan nasıl kaçtı?","koşarak"],
+["Kapıyı kapattık.","Ne kapattık?","kapıyı"],
+["Kuzu kır çiçeği topladı.","Kuzu ne topladı?","kır çiçeği"]]],
+["l",[
+["Leyla lale topladı.","Leyla ne topladı?","lale"],
+["Lokum çok tatlı.","Lokum nasıl?","tatlı"],
+["Limon ağacı bahçede.","Nerede limon ağacı var?","bahçede"],
+["Ali limon aldı.","Ali ne aldı?","limon"],
+["Ali lastik aldı.","Ali ne aldı?","lastik"],
+["Kilim üstüne oturduk.","Nereye oturduk?","kilim üstüne"],
+["Lamba yandı.","Ne yandı?","Lamba"],
+["Leylek yuvaya döndü.","Leylek nereye döndü?","yuvaya"],
+["Lale ile sümbül bahçede.","Bahçede hangi çiçekler var?","Lale ile sümbül"],
+["Lale solmadı.","Lale ne yapmadı?","solmadı"]]],
+["m",[
+["Mavi kalem masada.","Hangi kalem masada?","Mavi"],
+["Mehmet mektup yazdı.","Mehmet ne yazdı?","mektup"],
+["Anne mutfakta mercimek pişirdi.","Anne nerede pişirdi?","mutfakta"],
+["Mert maça gitti.","Mert nereye gitti?","maça"],
+["Mine müzik dinledi.","Mine ne dinledi?","müzik"],
+["Masada muz var.","Masada ne var?","muz"],
+["Mavi bir balık yüzdü.","Ne yüzdü?","balık"],
+["Mete mum yaktı.","Mete ne yaktı?","mum"],
+["Melek mama verdi.","Melek ne verdi?","mama"],
+["Muhsin ile Meltem mahalleye gitti.","Kimler mahalleye gitti?","Muhsin ile Meltem"]]],
+["n",[
+["Nurcan nar yedi.","Nurcan ne yedi?","nar"],
+["Ne güzel bir gün!","Gün nasıl?","güzel"],
+["Nalan nane çayı içti.","Nalan ne içti?","nane çayı"],
+["Narin nazlı bir kedi.","Narin nasıl bir kedi?","nazlı"],
+["Nefes al, nefes ver.","Ne al?","nefes"],
+["Nihat neşeyle güldü.","Nihat nasıl güldü?","neşeyle"],
+["Ninem nane yetiştirdi.","Ninem ne yetiştirdi?","nane"],
+["Nisan'da çiçekler açar.","Çiçekler ne zaman açar?","Nisan'da"],
+["Nazım dün gece geldi.","Nazım ne zaman geldi?","dün gece"],
+["Nergis nazikti.","Nergis nasıldı?","nazikti"]]],
+["o",[
+["Okul bahçede oynadık.","Nerede oynadık?","bahçede"],
+["Orman çok serin.","Orman nasıl?","serin"],
+["Onur otobüse bindi.","Onur neye bindi?","otobüse"],
+["Oya oyun oynadı.","Oya ne oynadı?","oyun"],
+["Ocak ayında kar yağar.","Kar ne zaman yağar?","Ocak ayında"],
+["Ozan okumayı sevdi.","Ozan neyi sevdi?","okumayı"],
+["Oğuz ortaya oturdu.","Oğuz nereye oturdu?","ortaya"],
+["Orhan on tane bilye aldı.","Orhan kaç bilye aldı?","on"],
+["Onlar otobüsle okula gitti.","Onlar neyle gitti?","otobüsle"],
+["Ozan topu attı.","Ozan ne attı?","topu"]]],
+["ö",[
+["Ömer ördek gördü.","Ömer ne gördü?","ördek"],
+["Göz doktora gitti.","Göz nereye gitti?","doktora"],
+["Söz verdim, sözümü tutacağım.","Ne verdim?","söz"],
+["Gökhan öğretmenine çiçek verdi.","Gökhan kime çiçek verdi?","öğretmenine"],
+["Öğle yemeğini yedik.","Ne zaman yedik?","Öğle"],
+["Gömlek ütülendi.","Ne ütülendi?","Gömlek"],
+["Köpek sevinçle koştu.","Köpek nasıl koştu?","sevinçle"],
+["Kömürle ateş yaktık.","Ne yaktık?","ateş"],
+["Ömür boyu öğrendik.","Ömür boyu ne yaptık?","öğrendik"],
+["Önümüzde bir göl var.","Önümüzde ne var?","göl"]]],
+["p",[
+["Pınar pasta yedi.","Pınar ne yedi?","pasta"],
+["Pilot uçağı uçurdu.","Pilot ne uçurdu?","uçağı"],
+["Pırıl pırıl bir gün.","Gün nasıl?","pırıl pırıl"],
+["Pelin pencereyi açtı.","Pelin neyi açtı?","pencereyi"],
+["Pazar günü pikniğe gittik.","Ne zaman gittik?","Pazar"],
+["Patates pişti.","Ne pişti?","Patates"],
+["Pabuç kapıda.","Pabuç nerede?","kapıda"],
+["Peynir ve ekmek yedim.","Ne yedim?","peynir ve ekmek"],
+["Papağan konuştu.","Papağan ne yaptı?","konuştu"],
+["Parkta sporu yaptık.","Parkta ne yaptık?","sporu"]]],
+["r",[
+["Rüzgâr esti, yaprak uçtu.","Ne uçtu?","yaprak"],
+["Ramazan rafa kitap koydu.","Ramazan nereye koydu?","rafa"],
+["Ruhi resim yaptı.","Ruhi ne yaptı?","resim"],
+["Ramiz ile Rabia rüya gördü.","Kimler rüya gördü?","Ramiz ile Rabia"],
+["Ruşen rozet taktı.","Ruşen ne taktı?","rozet"],
+["Renkli balonlar uçtu.","Balonlar nasıldı?","renkli"],
+["Rıza ırmakta yüzdü.","Rıza nerede yüzdü?","ırmakta"],
+["Rafta reçel var.","Rafta ne var?","reçel"],
+["Rüzgâr serin esiyor.","Rüzgâr nasıl esiyor?","serin"],
+["Rana ceviz ve armut yedi.","Rana ne yedi?","armut"]]],
+["s",[
+["Selin sepeti taşıdı.","Selin ne taşıdı?","sepeti"],
+["Sarı kedi sıcak yerde uyudu.","Kedi nerede uyudu?","sıcak yerde"],
+["Sabah erken kalktık.","Ne zaman kalktık?","Sabah"],
+["Serkan sandalyeye oturdu.","Serkan nereye oturdu?","sandalyeye"],
+["Sevda suyu içti.","Sevda ne içti?","suyu"],
+["Sinan simit aldı.","Sinan ne aldı?","simit"],
+["Sonra sınıfa girdik.","Sonra nereye girdik?","sınıfa"],
+["Sincap ceviz topladı.","Sincap ne topladı?","ceviz"],
+["Sarmaşık duvara tırmandı.","Sarmaşık nereye tırmandı?","duvara"],
+["Süt serin.","Süt nasıl?","serin"]]],
+["ş",[
+["Şule şapka aldı.","Şule ne aldı?","şapka"],
+["Şimşek çaktı.","Ne çaktı?","Şimşek"],
+["Şaban şekerleri paylaştı.","Şaban ne paylaştı?","şekerleri"],
+["Kuşlar şarkı söyledi.","Kuşlar ne söyledi?","şarkı"],
+["Şeker şekerlikte.","Şeker nerede?","şekerlikte"],
+["Şeyma şişe taşıdı.","Şeyma ne taşıdı?","şişe"],
+["Kardeşim şen bir çocuk.","Kardeşim nasıl bir çocuk?","şen"],
+["Işıklar şimdi yandı.","Işıklar ne zaman yandı?","şimdi"],
+["Şenol şemsiyeyle geldi.","Şenol neyle geldi?","şemsiyeyle"],
+["Şehirde şimşek ve yağmur var.","Şehirde ne var?","yağmur"]]],
+["t",[
+["Tuna tavuk gördü.","Tuna ne gördü?","tavuk"],
+["Tarık top oynadı.","Tarık ne oynadı?","top"],
+["Tatlı tilki tarlaya gitti.","Tilki nereye gitti?","tarlaya"],
+["Tül perde taktık.","Ne taktık?","perde"],
+["Tekne tekrar yüzdü.","Tekne ne yaptı?","yüzdü"],
+["Türkan tost yaptı.","Türkan ne yaptı?","tost"],
+["Tomurcuk açtı.","Ne açtı?","Tomurcuk"],
+["Turan tuzu getirdi.","Turan ne getirdi?","tuzu"],
+["Toprakta tohum büyüdü.","Toprakta ne büyüdü?","tohum"],
+["Tilki tavşanla tanıştı.","Tilki kimle tanıştı?","tavşanla"]]],
+["u",[
+["Uğur uçurtma uçurdu.","Uğur ne uçurdu?","uçurtma"],
+["Uzun yol bitti.","Ne bitti?","yol"],
+["Umut ufak bir kutu buldu.","Umut ne buldu?","kutu"],
+["Ulaş uyudu.","Ulaş ne yaptı?","uyudu"],
+["Uzay gemisi uçtu.","Ne uçtu?","gemisi"],
+["Uzun ağacın altında oturduk.","Nerede oturduk?","ağacın altında"],
+["Ufuk kızardı.","Ufuk ne yaptı?","kızardı"],
+["Ülkü üzüm yedi.","Ülkü ne yedi?","üzüm"],
+["Uykum geldi.","Neyim geldi?","uykum"],
+["Ufak ufak yağmur yağdı.","Yağmur nasıl yağdı?","ufak ufak"]]],
+["ü",[
+["Ümit üzüm topladı.","Ümit ne topladı?","üzüm"],
+["Gül ile sümbül güzel.","Hangi çiçekler güzel?","Gül ile sümbül"],
+["Gülizar güler yüzlü.","Gülizar nasıl?","güler yüzlü"],
+["Dün ben büyüdüm.","Ben ne zaman büyüdüm?","Dün"],
+["Yüzücü yüzdü.","Yüzücü ne yaptı?","yüzdü"],
+["Müzeye gittik.","Nereye gittik?","Müzeye"],
+["Sünger suda ıslandı.","Sünger nerede ıslandı?","suda"],
+["Ünlü ressam resim yaptı.","Ressam ne yaptı?","resim"],
+["Kürkü yumuşak bir kedi.","Kedinin neyi yumuşak?","kürkü"],
+["Gümüş rengi bir balık.","Balık ne renk?","gümüş"]]],
+["v",[
+["Veli vazoyu tuttu.","Veli neyi tuttu?","vazoyu"],
+["Vapur limana yanaştı.","Ne yanaştı?","Vapur"],
+["Vefa vefalı bir arkadaş.","Vefa nasıl?","vefalı"],
+["Vişne çok ekşi.","Vişne nasıl?","ekşi"],
+["Ayla vaktinde geldi.","Ayla nasıl geldi?","vaktinde"],
+["Vitrine baktık.","Nereye baktık?","vitrine"],
+["Arkadaşım ve ben vardık.","Kimler vardı?","Arkadaşım ve ben"],
+["Kavun ve üzüm var.","Ne var?","Kavun ve üzüm"],
+["Vadide yeşil ağaçlar var.","Vadide ne var?","ağaçlar"],
+["Vurdu, topu buldu.","Ne buldu?","topu"]]],
+["y",[
+["Yeşil yaprak yere düştü.","Ne düştü?","yaprak"],
+["Yasemin yüzdü.","Yasemin ne yaptı?","yüzdü"],
+["Yavru ördek yüzdü.","Kim yüzdü?","Yavru ördek"],
+["Yiğit yemek yedi.","Yiğit ne yedi?","yemek"],
+["Yarın yağmur yağacak.","Yağmur ne zaman yağacak?","Yarın"],
+["Yılan yavaş yürüdü.","Yılan nasıl yürüdü?","yavaş"],
+["Yakup yazı yazdı.","Yakup ne yazdı?","yazı"],
+["Yüksek dağa tırmandık.","Nereye tırmandık?","dağa"],
+["Yıldız gökyüzünde parladı.","Yıldız nerede parladı?","gökyüzünde"],
+["Yağmurdan sonra gökkuşağı çıktı.","Ne çıktı?","gökkuşağı"]]],
+["z",[
+["Zeynep zıpladı.","Zeynep ne yaptı?","zıpladı"],
+["Zehra zeytin yedi.","Zehra ne yedi?","zeytin"],
+["Zafer zamanında geldi.","Zafer nasıl geldi?","zamanında"],
+["Zil çaldı.","Ne çaldı?","Zil"],
+["Zeki zor soruyu çözdü.","Zeki ne çözdü?","soruyu"],
+["Zümrüt zambak topladı.","Zümrüt ne topladı?","zambak"],
+["Zürafanın boynu uzun.","Zürafanın neyi uzun?","boynu"],
+["Zeytin ağacı kocaman.","Ağaç nasıl?","kocaman"],
+["Zil sesi duyuldu.","Ne duyuldu?","zil sesi"],
+["Zehra ile Zeki zıpladı.","Kimler zıpladı?","Zehra ile Zeki"]]]
+];
+
+/* ===================== YARDIMCILAR ===================== */
+const $ = id => document.getElementById(id);
+const ALL_ANSWERS = DATA.flatMap(([l,items]) => items.map(i => i[2]));
+const KEY = "okumaMacerasi_v1";
+let state = JSON.parse(localStorage.getItem(KEY) || '{"progress":{},"xp":0}');
+let cur = null; // {letter, i, idx, step, readScore, compOk, items}
+
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); updateStats(); }
+function toast(msg){
+  const t=$("toast"); t.textContent=msg; t.style.display="block";
+  clearTimeout(t._h); t._h=setTimeout(()=>t.style.display="none",2200);
+}
+function speak(text, rate=0.85){
+  if(!("speechSynthesis" in window)) return toast("Tarayıcınız sesli okumayı desteklemiyor.");
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang="tr-TR"; u.rate=rate;
+  speechSynthesis.speak(u);
+}
+const VOWELS = "aeıioöuü";
+/* Türkçe hecelendirme: V-CV, VC-CV, VCC-CV */
+function hecele(word){
+  const w = word.toLocaleLowerCase("tr-TR").replace(/[^\p{L}]/gu,"");
+  const v = [...w].map((c,i)=>VOWELS.includes(c)?i:-1).filter(i=>i>=0);
+  if(v.length<=1) return [w];
+  const cuts=[];
+  for(let k=0;k<v.length-1;k++){
+    const run = v[k+1]-v[k]-1;       // iki sesli arasındaki ünsüz sayısı
+    if(run===0) continue;
+    if(run===1)      cuts.push(v[k]+1); // V-CV   (ka-lem)
+    else if(run===2) cuts.push(v[k]+2); // VC-CV  (an-ka-ra)
+    else             cuts.push(v[k]+3); // VCC-CV (trans-fer)
+  }
+  const parts=[]; let last=0;
+  cuts.sort((a,b)=>a-b).forEach(c=>{ parts.push(w.slice(last,c)); last=c; });
+  parts.push(w.slice(last));
+  return parts.filter(Boolean);
+}
+const norm = s => s.toLocaleLowerCase("tr-TR").replace(/[^\p{L}\s]/gu,"").trim().split(/\s+/).filter(Boolean);
+function shuffle(a){ return a.map(x=>[Math.random(),x]).sort((x,y)=>x[0]-y[0]).map(x=>x[1]); }
+function highlight(sentence, letter){
+  const esc = letter.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+  return sentence.replace(new RegExp(esc,"giu"), m=>`<mark>${m}</mark>`);
+}
+function starsOf(letter, idx){ return (state.progress[letter]||{})[idx]||0; }
+function completedCount(letter){ return Object.keys(state.progress[letter]||{}).length; }
+function isUnlocked(i){
+  if(i===0) return true;
+  return completedCount(DATA[i-1][0]) >= 6;
+}
+function updateStats(){
+  const totalStars = Object.values(state.progress).reduce((s,o)=>s+Object.values(o).reduce((a,b)=>a+b,0),0);
+  $("stars").textContent=totalStars;
+  $("xp").textContent=state.xp;
+  $("level").textContent=Math.floor(state.xp/100)+1;
+}
+function mkBtn(txt, fn, cls=""){
+  const b=document.createElement("button");
+  b.className="btn "+cls; b.textContent=txt; b.onclick=fn; return b;
+}
+function guide(msg){ $("guide").innerHTML=msg; }
+
+/* ===================== HARİTA ===================== */
+function renderMap(){
+  const map=$("map"); map.innerHTML="";
+  DATA.forEach(([letter],i)=>{
+    const done=completedCount(letter), unlocked=isUnlocked(i);
+    const t=document.createElement("div");
+    t.className="tile"+(!unlocked?" locked":"")+(done===10?" done":"");
+    t.innerHTML=`<div class="big">${letter}</div><div class="st">${unlocked?(done+"/10 cümle"):"🔒 Kilitli"}</div>`;
+    if(unlocked) t.onclick=()=>openLetter(i);
+    map.appendChild(t);
+  });
+}
+function showMap(){
+  $("mapView").style.display=""; $("lessonView").style.display="none";
+  renderMap(); updateStats();
+}
+
+/* ===================== DERS AKIŞI ===================== */
+function openLetter(i){
+  const [letter,items]=DATA[i];
+  let idx = items.findIndex((_,k)=>starsOf(letter,k)===0);
+  if(idx<0) idx=0;
+  startSentence(i, idx);
+}
+function startSentence(i, idx){
+  const [letter,items]=DATA[i];
+  cur={letter, i, idx, step:0, readScore:null, compOk:false, items};
+  $("mapView").style.display="none";
+  $("lessonView").style.display="";
+  $("progressTitle").textContent=`"${letter.toUpperCase()}" harfi • Cümle ${idx+1}/10`;
+  $("sentence").innerHTML=highlight(items[idx][0], letter);
+  renderStep();
+}
+function setSteps(){
+  document.querySelectorAll(".step").forEach(el=>{
+    const s=+el.dataset.s;
+    el.className="step"+(s<cur.step?" done":s===cur.step?" active":"");
+  });
+}
+
+function renderStep(){
+  setSteps();
+  const area=$("stepArea"), ctr=$("controls");
+  area.innerHTML=""; ctr.innerHTML=""; guide("");
+  const [s,q,a]=cur.items[cur.idx];
+  const next=()=>{ cur.step++; renderStep(); };
+
+  /* 1. DİNLE */
+  if(cur.step===0){
+    guide("🎧 Cümleyi dinle. Kulağınla takip et, sonra hecelemeye geçeceğiz.");
+    ctr.append(mkBtn("🔊 Dinle",()=>speak(s)), mkBtn("Devam ➡",next,"alt"));
+  }
+
+  /* 2. HECELE */
+  else if(cur.step===1){
+    guide("🔤 Kelimelerin hecelerine dokun. Her heceyi ayrı ayrı dinleyebilirsin.");
+    const wrap=document.createElement("div"); wrap.className="syl";
+    s.split(/\s+/).forEach(w=>{
+      const clean=w.replace(/[.,!?]/g,"");
+      const box=document.createElement("div"); box.className="word";
+      hecele(clean).forEach(h=>{
+        const c=document.createElement("span");
+        c.className="chip"; c.textContent=h;
+        c.onclick=()=>speak(h,0.6);
+        box.appendChild(c);
+      });
+      const all=document.createElement("span");
+      all.className="chip"; all.style.background="var(--accent)";
+      all.textContent="🔊 "+clean;
+      all.onclick=()=>speak(clean,0.7);
+      box.appendChild(all);
+      wrap.appendChild(box);
+    });
+    area.appendChild(wrap);
+    ctr.append(mkBtn("🔊 Cümleyi dinle",()=>speak(s)), mkBtn("Devam ➡",next,"alt"));
+  }
+
+  /* 3. OKU */
+  else if(cur.step===2){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const heardEl=document.createElement("div");
+    heardEl.className="heard";
+    heardEl.textContent = SR ? "Mikrofona basıp cümleyi sesli oku." : "Bu tarayıcıda ses tanıma yok. Çocuk okuyup aşağıdaki butonlarla kendini değerlendirsin.";
+    area.appendChild(heardEl);
+
+    if(SR){
+      guide("📖 Cümleyi sesli oku. Takıldığın kelimeler için ipuçları gelecek.");
+      ctr.append(mkBtn("🎤 Oku",()=>listenRead(SR, s, heardEl)));
+    } else {
+      guide("📖 Cümleyi sesli oku, sonra kendini değerlendir.");
+    }
+    ctr.append(
+      mkBtn("🔊 Örnek dinle",()=>speak(s,0.7)),
+      mkBtn("✅ Doğru okudum",()=>{ cur.readScore=1; guide("🌟 Harika! Devam edebilirsin."); }),
+      mkBtn("🔁 Zorlandım",()=>{ cur.readScore=0.5; guide("💪 Sorun değil. Hecelere bakıp tekrar dene."); }),
+      mkBtn("Devam ➡",()=>{
+        if(cur.readScore===null){ toast("Önce okumayı dene ya da kendini değerlendir."); return; }
+        next();
+      },"alt")
+    );
+  }
+
+  /* 4. ANLA */
+  else if(cur.step===3){
+    guide("❓ Soruyu cevapla. Cümlede ne yazdığına dikkat et.");
+    area.innerHTML = `<div class="center"><strong style="font-size:1.3rem">${q}</strong></div>`;
+    const opts=document.createElement("div"); opts.className="opts";
+    area.appendChild(opts);
+
+    const pool=[...new Set(ALL_ANSWERS)]
+      .filter(x=>x.toLocaleLowerCase("tr-TR")!==a.toLocaleLowerCase("tr-TR"));
+    const options=shuffle([a, ...shuffle(pool).slice(0,2)]);
+    let answered=false;
+
+    options.forEach(opt=>{
+      const b=document.createElement("button");
+      b.className="btn"; b.textContent=opt;
+      b.onclick=()=>{
+        if(answered) return;
+        answered=true;
+        cur.compOk = (opt===a);
+        opts.querySelectorAll("button").forEach(x=>x.disabled=true);
+        if(cur.compOk){
+          b.classList.add("right");
+          guide("✅ Doğru! Cümleyi çok iyi anladın.");
+        } else {
+          b.classList.add("wrong");
+          [...opts.children].forEach(x=>{ if(x.textContent===a) x.classList.add("right"); });
+          guide(`❌ Olmadı. Doğru cevap: <b>${a}</b>`);
+        }
+        ctr.innerHTML="";
+        ctr.append(mkBtn("Sonuç ➡",showResult,"alt"));
+      };
+      opts.appendChild(b);
+    });
+  }
+}
+
+/* Sesli okuma: tarayıcının konuşma tanıma API'si */
+function listenRead(SR, sentence, heardEl){
+  const rec=new SR();
+  rec.lang="tr-TR";
+  rec.interimResults=false;
+  rec.maxAlternatives=3;
+  heardEl.textContent="🎤 Dinliyorum...";
+  rec.onresult=e=>{
+    const said=[...e.results[0]].map(r=>r.transcript).join(" ");
+    heardEl.textContent="Duyduğum: "+said;
+    evaluateRead(sentence, said);
+  };
+  rec.onerror=()=>toast("Ses alınamadı. Mikrofon iznini kontrol et ya da kendin değerlendir.");
+  rec.start();
+}
+
+/* Kelime kelime karşılaştırma */
+function evaluateRead(sentence, said){
+  const exp=norm(sentence), got=norm(said);
+  let p=0; const ok=[], bad=[];
+  exp.forEach(w=>{
+    const j=got.indexOf(w,p);
+    if(j>=0){ ok.push(w); p=j+1; } else bad.push(w);
+  });
+  cur.readScore = ok.length/exp.length;
+  state.xp += ok.length*2;
+
+  if(bad.length===0){
+    guide("🌟 Harika! Tüm kelimeleri doğru okudun.");
+  } else {
+    const tips = bad.map(w=>`“${w}” → ${hecele(w).join(" - ")}`).join("<br>");
+    guide(`💡 Şu kelimelere tekrar bak:<br>${tips}<br><small>Önce heceleri yavaşça oku, sonra bütün kelimeyi söyle.</small>`);
+  }
+}
+
+/* Sonuç ve yıldız hesabı */
+function showResult(){
+  const letter=cur.letter, idx=cur.idx;
+  const stars = 1 + (cur.readScore>=0.8?1:0) + (cur.compOk?1:0);
+
+  state.progress[letter]=state.progress[letter]||{};
+  state.progress[letter][idx]=Math.max(state.progress[letter][idx]||0, stars);
+  state.xp += 10*stars;
+  save();
+
+  const done=completedCount(letter);
+  $("stepArea").innerHTML = `
+    <div class="center">
+      <div style="font-size:2.2rem">${"⭐".repeat(stars)}${"☆".repeat(3-stars)}</div>
+      <p>Bu cümleden <b>${stars}</b> yıldız kazandın!</p>
+      <p>Okuma: ${cur.readScore>=0.8?"çok iyi":"tekrar çalışılabilir"} • Anlama: ${cur.compOk?"doğru":"yanlış"}</p>
+    </div>`;
+  guide(`📊 ${letter.toUpperCase()} harfi: ${done}/10 cümle tamamlandı.`);
+
+  const ctr=$("controls"); ctr.innerHTML="";
+  if(idx<cur.items.length-1){
+    ctr.append(mkBtn("Sonraki cümle ➡",()=>startSentence(cur.i, idx+1),"alt"));
+  } else {
+    ctr.append(mkBtn("🏁 Harfi bitir",()=>{
+      if(done===10) toast("🎉 Harf tamamlandı!");
+      showMap();
+    },"alt"));
+  }
+  ctr.append(mkBtn("🔁 Tekrar dene",()=>startSentence(cur.i, idx)));
+  ctr.append(mkBtn("⬅ Harita",showMap));
+
+  if(done===6 && cur.i<DATA.length-1) setTimeout(()=>toast("🔓 Yeni harf açıldı!"), 300);
+}
+
+/* Başlat */
+showMap();
+</script>
+</body>
+</html>
